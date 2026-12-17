@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Compass, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useDialog } from "./useDialog";
 
 interface AboutDialogProps {
@@ -12,7 +12,8 @@ const REAL_THINGS = [
   "Your prompt, and the AI's answer.",
   "The answer streaming in, live.",
   "Elapsed time and approximate token count.",
-  "Straight-line distance and a light-in-fiber estimate.",
+  "The starting point you choose: exact or approximate.",
+  "The prompt reading that shapes the route and visuals.",
 ];
 
 const MODELED_THINGS = [
@@ -20,6 +21,7 @@ const MODELED_THINGS = [
   "Cable name, depth and exact path.",
   "Network latency and routing.",
   "Water and energy figures.",
+  "The adaptive visuals and motifs along the way.",
 ];
 
 export default function AboutDialog({ open, onClose }: AboutDialogProps) {
@@ -36,92 +38,73 @@ export default function AboutDialog({ open, onClose }: AboutDialogProps) {
       }}
     >
       <div
-        className="about-dialog"
+        className="modal about-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="about-title"
         ref={dialogRef}
         tabIndex={-1}
       >
-        <button
-          type="button"
-          className="modal__close"
-          onClick={onClose}
-          aria-label="Close"
-          data-autofocus
-        >
-          <X size={18} aria-hidden="true" />
-        </button>
-
-        <div className="modal__glow" aria-hidden="true" />
-
-        <header className="about__header">
-          <span className="modal__eyebrow">
-            <span className="modal__eyebrow-dot" aria-hidden="true" />
-            The honest bit
-          </span>
-          <h2 id="about-title" className="modal__title">
-            What&apos;s real. <em>What&apos;s theatre.</em>
-          </h2>
-          <p className="modal__lead">
-            Dive pairs a real AI answer with a cinematic model of how a prompt
-            might travel. Both matter, so here is the line between them.
-          </p>
+        <header className="about-head">
+          <div>
+            <h2 id="about-title" className="modal-title">
+              What&apos;s real, and what&apos;s modeled
+            </h2>
+            <p className="modal-lead">
+              Dive pairs a real AI answer with a visual model of how a prompt
+              might travel.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onClose}
+            aria-label="Close"
+            data-autofocus
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
         </header>
 
-        <div className="about__grid">
-          <section className="about__panel about__panel--real">
-            <div className="about__panel-head">
-              <span className="about__panel-icon" aria-hidden="true">
-                <Check size={14} strokeWidth={2.6} />
-              </span>
-              <div>
-                <h3>Real</h3>
-                <p>Happening for this answer, right now.</p>
-              </div>
-            </div>
-            <ul className="about__list">
-              {REAL_THINGS.map((item) => (
-                <li key={item}>
-                  <span className="about__bullet about__bullet--real" aria-hidden="true" />
-                  {item}
-                </li>
-              ))}
-            </ul>
-          </section>
+        <div className="about-body">
+          <div className="about-cols">
+            <section className="about-col">
+              <h3>
+                <span className="about-dot" aria-hidden="true" />
+                Real
+              </h3>
+              <ul>
+                {REAL_THINGS.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </section>
 
-          <section className="about__panel about__panel--modeled">
-            <div className="about__panel-head">
-              <span className="about__panel-icon about__panel-icon--coral" aria-hidden="true">
-                <Compass size={14} strokeWidth={2.2} />
-              </span>
-              <div>
-                <h3>Modeled</h3>
-                <p>An informed visual story, not a sensor feed.</p>
-              </div>
-            </div>
-            <ul className="about__list">
-              {MODELED_THINGS.map((item) => (
-                <li key={item}>
-                  <span className="about__bullet about__bullet--modeled" aria-hidden="true" />
-                  {item}
-                </li>
-              ))}
-            </ul>
-          </section>
+            <section className="about-col">
+              <h3>
+                <span className="about-dot about-dot--modeled" aria-hidden="true" />
+                Modeled
+              </h3>
+              <ul>
+                {MODELED_THINGS.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </section>
+          </div>
+
+          <p className="about-note">
+            Your prompt goes to the configured AI provider, not to the pictured
+            campus. Dive is an AI wrapper, not an internet provider. Nothing here
+            is live network telemetry.
+          </p>
         </div>
 
-        <p className="about__note">
-          Your prompt goes to the configured AI provider, not to the pictured
-          campus. Dive is an AI wrapper, not an internet provider. Nothing here
-          is live network telemetry.
-        </p>
-
-        <div className="about__actions">
+        <footer className="about-foot">
           <button type="button" className="btn btn--primary" onClick={onClose}>
-            Back to the deep end
+            Close
           </button>
-        </div>
+        </footer>
       </div>
     </div>
   );

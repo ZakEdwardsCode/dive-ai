@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { getStageAt } from "@/lib/passage";
+import { getStageAt, routeStyle } from "@/lib/passage";
 import {
   clamp,
   easeInOutCubic,
@@ -24,8 +24,11 @@ import {
 } from "./utils";
 
 const R = 2.35;
-const OUT_COLOR = "#7ff0cf";
 const RETURN_COLOR = "#ffb36b";
+
+function mixColor(a: string, b: string, t: number): string {
+  return `#${new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString()}`;
+}
 
 const ATMOS_VERTEX = /* glsl */ `
   varying vec3 vNormal;
@@ -55,15 +58,17 @@ export interface GlobeActProps extends ActProps {
 }
 
 export default function GlobeAct({ passage, clockRef, markersRef, direction }: GlobeActProps) {
-  const { origin, campus } = passage.route;
+  const { origin, campus, seed } = passage.route;
+  const style = routeStyle(passage.route);
+  const { variation, energy } = style;
   const isReturn = direction === "return";
-  const accent = isReturn ? RETURN_COLOR : OUT_COLOR;
+  const accent = isReturn ? RETURN_COLOR : style.accent;
 
   const world = useMemo(() => getWorldLayers(R), []);
 
   const stars = useMemo(() => {
-    const rng = mulberry32(421);
-    const count = 700;
+    const rng = mulberry32(421 + (seed % 997));
+    const count = Math.round(660 + variation * 200);
     const positions = new Float32Array(count * 3);
     for (let i = 0; i < count; i += 1) {
       const u = rng() * 2 - 1;
@@ -77,14 +82,14 @@ export default function GlobeAct({ passage, clockRef, markersRef, direction }: G
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     return geo;
-  }, []);
+  }, [seed, variation]);
   useEffect(() => () => stars.dispose(), [stars]);
 
   const atmosphere = useMemo(
     () =>
       new THREE.ShaderMaterial({
         uniforms: {
-          uColor: { value: new THREE.Color("#5adfff") },
+          uColor: { value: new THREE.Color(mixColor(style.sky, "#5adfff", 0.55)) },
           uOpacity: { value: 1.55 },
         },
         vertexShader: ATMOS_VERTEX,
@@ -95,20 +100,20 @@ export default function GlobeAct({ passage, clockRef, markersRef, direction }: G
         depthWrite: false,
         toneMapped: false,
       }),
-    [],
+    [style.sky],
   );
   useEffect(() => () => atmosphere.dispose(), [atmosphere]);
 
   const globeMat = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
-        color: "#041924",
+        color: mixColor(style.deep, "#041924", 0.45),
         roughness: 0.62,
         metalness: 0.26,
-        emissive: "#03121c",
+        emissive: mixColor(style.sea, "#03121c", 0.5),
         emissiveIntensity: 0.85,
       }),
-    [],
+    [style.deep, style.sea],
   );
   useEffect(() => () => globeMat.dispose(), [globeMat]);
 
@@ -129,7 +134,7 @@ export default function GlobeAct({ passage, clockRef, markersRef, direction }: G
     const up = new THREE.Vector3().crossVectors(side, m).normalize();
 
     const angular = haversineKm(origin.lat, origin.lon, campus.lat, campus.lon) / 6371;
-    const lift = 0.28 + Math.min(1.05, angular * 0.52);
+    const lift = (0.28 + Math.min(1.05, angular * 0.52)) * (0.88 + 0.16 * energy);
     const points: THREE.Vector3[] = [];
     const steps = 64;
     for (let i = 0; i <= steps; i += 1) {
@@ -154,7 +159,7 @@ export default function GlobeAct({ passage, clockRef, markersRef, direction }: G
       up,
       arc,
     };
-  }, [origin.lat, origin.lon, campus.lat, campus.lon]);
+  }, [origin.lat, origin.lon, campus.lat, campus.lon, energy]);
 
   const orbRef = useRef<THREE.Group>(null);
   const trailRefs = useRef<(THREE.Sprite | null)[]>([]);
@@ -179,10 +184,10 @@ export default function GlobeAct({ passage, clockRef, markersRef, direction }: G
     const e = isReturn ? 1 - easeInOutCubic(p) * 0.55 : easeInOutCubic(p);
     const camDir = route.midDir
       .clone()
-      .addScaledVector(route.side, 0.37 - 0.17 * e)
-      .addScaledVector(route.up, 0.22 - 0.05 * e)
+      .addScaledVector(route.side, 0.37 - 0.17 * e + (variation - 0.5) * 0.16)
+      .addScaledVector(route.up, 0.22 - 0.05 * e + (variation - 0.5) * 0.06)
       .normalize();
-    const dist = (9.05 - 0.7 * e) * fit;
+    const dist = (9.05 - 0.7 * e) * fit * (0.97 + variation * 0.07);
     camera.position.copy(camDir).multiplyScalar(dist);
     camera.lookAt(0, 0.06, 0);
     const fov = aspect < 1.0 ? 44 : 39;
@@ -197,8 +202,8 @@ export default function GlobeAct({ passage, clockRef, markersRef, direction }: G
       keyLightRef.current.position.y += 3.5;
     }
     if (starsRef.current) {
-      starsRef.current.rotation.y = time * 0.005;
-      starsRef.current.rotation.x = Math.sin(time * 0.03) * 0.015;
+      starsRef.current.rotation.y = variation * Math.PI * 2 + time * 0.005;
+      starsRef.current.rotation.x = (variation - 0.5) * 0.3 + Math.sin(time * 0.03) * 0.015;
     }
 
     // Packet travels along the great-circle arc.
@@ -264,10 +269,14 @@ export default function GlobeAct({ passage, clockRef, markersRef, direction }: G
 
   return (
     <>
-      <color attach="background" args={["#02060c"]} />
-      <ambientLight intensity={0.85} color="#6e9fc4" />
-      <directionalLight ref={keyLightRef} position={[6, 7, 8]} intensity={1.9} color="#c2e4ff" />
-      <directionalLight position={[-7, -4, -5]} intensity={0.55} color="#2c87a7" />
+      <color attach="background" args={[mixColor(style.deep, "#02060c", 0.3)]} />
+      <ambientLight intensity={0.85} color={mixColor(style.sky, "#6e9fc4", 0.5)} />
+      <directionalLight ref={keyLightRef} position={[6, 7, 8]} intensity={1.9} color={style.accentSoft} />
+      <directionalLight
+        position={[-7, -4, -5]}
+        intensity={0.55}
+        color={mixColor(style.sea, "#2c87a7", 0.35)}
+      />
 
       {/* Stars */}
       <group ref={starsRef}>
@@ -298,7 +307,7 @@ export default function GlobeAct({ passage, clockRef, markersRef, direction }: G
       <lineSegments renderOrder={2} frustumCulled={false}>
         <primitive object={world.graticule} attach="geometry" />
         <lineBasicMaterial
-          color="#6ed9cd"
+          color={style.accentSoft}
           transparent
           opacity={0.11}
           depthWrite={false}
@@ -310,7 +319,7 @@ export default function GlobeAct({ passage, clockRef, markersRef, direction }: G
         <primitive object={world.dots} attach="geometry" />
         <pointsMaterial
           map={getGlowTexture()}
-          color="#57d9c2"
+          color={style.accent}
           size={0.07}
           sizeAttenuation
           transparent
@@ -322,7 +331,7 @@ export default function GlobeAct({ passage, clockRef, markersRef, direction }: G
       <lineSegments renderOrder={3} frustumCulled={false}>
         <primitive object={world.coast} attach="geometry" />
         <lineBasicMaterial
-          color="#9affea"
+          color={style.accentSoft}
           transparent
           opacity={0.58}
           depthWrite={false}
@@ -368,20 +377,20 @@ export default function GlobeAct({ passage, clockRef, markersRef, direction }: G
           renderOrder={3}
         >
           <torusGeometry args={[0.1, 0.013, 8, 36]} />
-          <meshBasicMaterial color="#8bffe8" toneMapped={false} />
+          <meshBasicMaterial color={style.accentSoft} toneMapped={false} />
         </mesh>
         <mesh position={route.oDir.clone().multiplyScalar(R + 0.19)} quaternion={route.oQuat}>
           <cylinderGeometry args={[0.007, 0.007, 0.36, 6]} />
-          <meshBasicMaterial color="#7ff0cf" transparent opacity={0.75} toneMapped={false} />
+          <meshBasicMaterial color={style.accent} transparent opacity={0.75} toneMapped={false} />
         </mesh>
         <mesh position={route.oPin}>
           <sphereGeometry args={[0.04, 12, 12]} />
-          <meshBasicMaterial color="#b9fff0" toneMapped={false} />
+          <meshBasicMaterial color={style.accentSoft} toneMapped={false} />
         </mesh>
         <sprite ref={originGlowRef} position={route.oPin} scale={[0.52, 0.52, 1]} renderOrder={4}>
           <spriteMaterial
             map={getGlowTexture()}
-            color="#7ff0cf"
+            color={style.accent}
             transparent
             opacity={0.85}
             blending={THREE.AdditiveBlending}
@@ -400,20 +409,20 @@ export default function GlobeAct({ passage, clockRef, markersRef, direction }: G
           renderOrder={3}
         >
           <torusGeometry args={[0.11, 0.014, 8, 36]} />
-          <meshBasicMaterial color="#ffe0b0" toneMapped={false} />
+          <meshBasicMaterial color={style.secondary} toneMapped={false} />
         </mesh>
         <mesh position={route.dDir.clone().multiplyScalar(R + 0.19)} quaternion={route.dQuat}>
           <cylinderGeometry args={[0.007, 0.007, 0.36, 6]} />
-          <meshBasicMaterial color={campus.accent} transparent opacity={0.78} toneMapped={false} />
+          <meshBasicMaterial color={style.accent} transparent opacity={0.78} toneMapped={false} />
         </mesh>
         <mesh position={route.dPin}>
           <sphereGeometry args={[0.045, 12, 12]} />
-          <meshBasicMaterial color="#fff2d8" toneMapped={false} />
+          <meshBasicMaterial color={style.secondary} toneMapped={false} />
         </mesh>
         <sprite ref={destGlowRef} position={route.dPin} scale={[0.6, 0.6, 1]} renderOrder={4}>
           <spriteMaterial
             map={getGlowTexture()}
-            color={campus.accent}
+            color={style.secondary}
             transparent
             opacity={0.9}
             blending={THREE.AdditiveBlending}

@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
-import { getStageAt } from "@/lib/passage";
+import { getStageAt, routeStyle } from "@/lib/passage";
 import { clamp, easeInOutCubic, smoothstep } from "@/lib/geo";
 import type { StageDirection } from "@/lib/types";
 import type { ActProps } from "./types";
@@ -18,10 +18,12 @@ import {
 } from "./utils";
 
 const SURFACE_Y = 4.75;
-const OUT_COLOR = "#7ff0cf";
-const RETURN_COLOR = "#ffb36b";
-const CORE_OUT = "#c8fff2";
+const RETURN_ACCENT = "#ffb36b";
 const CORE_RETURN = "#fff0d8";
+
+function mixColor(a: string, b: string, t: number): string {
+  return `#${new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString()}`;
+}
 
 const CABLE_CURVE = new THREE.CatmullRomCurve3(
   [
@@ -40,8 +42,6 @@ const CABLE_CURVE = new THREE.CatmullRomCurve3(
   "centripetal",
   0.5,
 );
-
-const REPEATER_TS = [0.14, 0.3, 0.46, 0.62, 0.77, 0.91];
 
 /* ------------------------------------------------------------------ */
 /* Shaders                                                             */
@@ -182,9 +182,12 @@ export interface OceanActProps extends ActProps {
 }
 
 export default function OceanAct({ passage, clockRef, direction }: OceanActProps) {
+  const style = routeStyle(passage.route);
+  const routeSeed = passage.route.seed;
+  const { energy, variation } = style;
   const isReturn = direction === "return";
-  const accent = isReturn ? RETURN_COLOR : OUT_COLOR;
-  const coreColor = isReturn ? CORE_RETURN : CORE_OUT;
+  const accent = isReturn ? RETURN_ACCENT : style.accent;
+  const coreColor = isReturn ? CORE_RETURN : style.accentSoft;
   const { gl } = useThree();
 
   const seabedGeo = useMemo(() => buildSeabedGeometry(), []);
@@ -196,9 +199,9 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
       new THREE.ShaderMaterial({
         uniforms: {
           uTime: { value: 0 },
-          uDeep: { value: new THREE.Color("#03101a") },
-          uMid: { value: new THREE.Color("#0a3c4a") },
-          uTop: { value: new THREE.Color("#176273") },
+          uDeep: { value: new THREE.Color(mixColor(style.deep, "#03101a", 0.25)) },
+          uMid: { value: new THREE.Color(mixColor(style.sea, "#0a3c4a", 0.35)) },
+          uTop: { value: new THREE.Color(mixColor(style.sky, "#176273", 0.35)) },
         },
         vertexShader: BACKDROP_VERT,
         fragmentShader: BACKDROP_FRAG,
@@ -206,15 +209,15 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
         fog: false,
         toneMapped: false,
       }),
-    [],
+    [style.deep, style.sea, style.sky],
   );
   const surfaceMat = useMemo(
     () =>
       new THREE.ShaderMaterial({
         uniforms: {
           uTime: { value: 0 },
-          uDeep: { value: new THREE.Color("#0a4f5e") },
-          uBright: { value: new THREE.Color("#63efd8") },
+          uDeep: { value: new THREE.Color(mixColor(style.sea, "#0a4f5e", 0.45)) },
+          uBright: { value: new THREE.Color(style.accentSoft) },
           uGlow: { value: new THREE.Color("#e8fff8") },
         },
         vertexShader: SURFACE_VERT,
@@ -226,15 +229,15 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
         fog: false,
         toneMapped: false,
       }),
-    [],
+    [style.sea, style.accentSoft],
   );
   const rayMat = useMemo(
     () =>
       new THREE.ShaderMaterial({
         uniforms: {
           uTime: { value: 0 },
-          uColor: { value: new THREE.Color("#43d8c5") },
-          uTip: { value: new THREE.Color("#e6fff8") },
+          uColor: { value: new THREE.Color(mixColor(style.accent, "#43d8c5", 0.35)) },
+          uTip: { value: new THREE.Color(mixColor(style.accentSoft, "#e6fff8", 0.5)) },
           uOpacity: { value: 0.3 },
         },
         vertexShader: RAY_VERT,
@@ -246,13 +249,13 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
         fog: false,
         toneMapped: false,
       }),
-    [],
+    [style.accent, style.accentSoft],
   );
 
   /* ---------- bubbles points ---------- */
   const bubbleGeo = useMemo(() => {
-    const rng = mulberry32(311);
-    const count = 120;
+    const rng = mulberry32(311 + (routeSeed % 997));
+    const count = Math.round(88 + energy * 56);
     const pos = new Float32Array(count * 3);
     const speed = new Float32Array(count);
     const seed = new Float32Array(count);
@@ -260,7 +263,7 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
       pos[i * 3] = -15 + rng() * 31;
       pos[i * 3 + 1] = rng() * 5.4;
       pos[i * 3 + 2] = -2.6 + rng() * 5.6;
-      speed[i] = 0.35 + rng() * 0.9;
+      speed[i] = (0.35 + rng() * 0.9) * (0.72 + 0.36 * energy);
       seed[i] = rng();
     }
     const geo = new THREE.BufferGeometry();
@@ -269,14 +272,14 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
     geo.setAttribute("aSeed", new THREE.BufferAttribute(seed, 1));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 30);
     return geo;
-  }, []);
+  }, [routeSeed, energy]);
   const bubbleMat = useMemo(
     () =>
       new THREE.ShaderMaterial({
         uniforms: {
           uTime: { value: 0 },
           uPixelRatio: { value: 1 },
-          uColor: { value: new THREE.Color("#c7fff3") },
+          uColor: { value: new THREE.Color(style.accentSoft) },
           uOpacity: { value: 0.7 },
         },
         vertexShader: BUBBLE_VERT,
@@ -286,7 +289,7 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
         blending: THREE.AdditiveBlending,
         toneMapped: false,
       }),
-    [],
+    [style.accentSoft],
   );
   useEffect(() => {
     return () => {
@@ -300,8 +303,8 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
 
   /* ---------- marine snow ---------- */
   const snowGeo = useMemo(() => {
-    const rng = mulberry32(912);
-    const count = 300;
+    const rng = mulberry32(912 + (routeSeed % 883));
+    const count = Math.round(220 + energy * 160);
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i += 1) {
       pos[i * 3] = -16 + rng() * 32;
@@ -311,12 +314,12 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     return geo;
-  }, []);
+  }, [routeSeed, energy]);
   useEffect(() => () => snowGeo.dispose(), [snowGeo]);
 
   /* ---------- rocks ---------- */
   const rocks = useMemo(() => {
-    const rng = mulberry32(606);
+    const rng = mulberry32(606 + (routeSeed % 773));
     const arr: { x: number; y: number; z: number; s: number; rx: number; ry: number; rz: number }[] = [];
     for (let i = 0; i < 34; i += 1) {
       const x = -16 + rng() * 32;
@@ -334,7 +337,7 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
       });
     }
     return arr;
-  }, []);
+  }, [routeSeed]);
   const rockRef = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
     const mesh = rockRef.current;
@@ -351,18 +354,19 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
   }, [rocks]);
 
   /* ---------- repeaters ---------- */
-  const repeaters = useMemo(
-    () =>
-      REPEATER_TS.map((t) => {
-        const pos = CABLE_CURVE.getPointAt(t);
-        const tan = CABLE_CURVE.getTangentAt(t);
-        return { pos, quat: alignYTo(tan) };
-      }),
-    [],
-  );
+  const repeaters = useMemo(() => {
+    const count = 5 + (routeSeed % 4);
+    return Array.from({ length: count }, (_, i) => {
+      const t = 0.12 + (i / (count - 1)) * 0.78;
+      const pos = CABLE_CURVE.getPointAt(t);
+      const tan = CABLE_CURVE.getTangentAt(t);
+      return { pos, quat: alignYTo(tan) };
+    });
+  }, [routeSeed]);
 
-  const rays = useMemo(
-    () => [
+  const rays = useMemo(() => {
+    const rng = mulberry32(1201 + (routeSeed % 541));
+    const base = [
       { x: -15.5, z: -4.6, w: 3.4, rz: -0.13, ry: 0.2 },
       { x: -11.5, z: -3.9, w: 2.6, rz: 0.06, ry: -0.15 },
       { x: -7.5, z: -5.3, w: 4.2, rz: -0.08, ry: 0.12 },
@@ -371,9 +375,15 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
       { x: 5.4, z: -3.8, w: 2.5, rz: 0.14, ry: -0.12 },
       { x: 9.5, z: -5.1, w: 4.0, rz: -0.06, ry: 0.2 },
       { x: 13.6, z: -4.0, w: 3.0, rz: 0.09, ry: -0.18 },
-    ],
-    [],
-  );
+    ];
+    return base.map((ray) => ({
+      x: ray.x + (rng() - 0.5) * 0.9,
+      z: ray.z + (rng() - 0.5) * 0.5,
+      w: ray.w * (0.82 + rng() * 0.45),
+      rz: ray.rz + (rng() - 0.5) * 0.07,
+      ry: ray.ry + (rng() - 0.5) * 0.1,
+    }));
+  }, [routeSeed]);
 
   const orbRef = useRef<THREE.Group>(null);
   const orbLightRef = useRef<THREE.PointLight>(null);
@@ -415,7 +425,13 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
     _camPos
       .copy(_orbPos)
       .addScaledVector(_tangent, -0.16)
-      .add(new THREE.Vector3(0, 1.2 * (0.72 + 0.28 * fit) + intro * 3.2, 3.5 * fit + intro * 0.7));
+      .add(
+        new THREE.Vector3(
+          (variation - 0.5) * 0.7,
+          1.2 * (0.72 + 0.28 * fit) + intro * 3.2,
+          3.5 * fit + intro * 0.7 + variation * 0.3,
+        ),
+      );
     _target
       .copy(_orbPos)
       .addScaledVector(_tangent, 0.85 * (1 - intro * 0.35))
@@ -441,7 +457,7 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
     bubbleMat.uniforms.uTime.value = time;
     bubbleMat.uniforms.uPixelRatio.value = Math.min(gl.getPixelRatio(), 1.6);
     // Slight warm shift on the return so the way home feels different.
-    bubbleMat.uniforms.uColor.value.set(isReturn ? "#fff0dc" : "#c7fff3");
+    bubbleMat.uniforms.uColor.value.set(isReturn ? "#fff0dc" : style.accentSoft);
 
     if (snowRef.current) {
       snowRef.current.position.y = Math.sin(time * 0.28) * 0.22;
@@ -459,15 +475,22 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
 
   return (
     <>
-      <color attach="background" args={["#03101a"]} />
-      <fogExp2 attach="fog" args={["#041a26", 0.03]} />
+      <color attach="background" args={[mixColor(style.deep, "#03101a", 0.25)]} />
+      <fogExp2 attach="fog" args={[mixColor(style.deep, "#041a26", 0.3), 0.03]} />
 
       {/* Lighting */}
-      <ambientLight intensity={0.52} color="#4d9cb3" />
-      <hemisphereLight args={["#66e4d8", "#021018", 1.15]} />
-      <directionalLight position={[5, 11, 4]} intensity={2.2} color="#a9fff0" />
-      <pointLight ref={causticA} position={[0, 2.5, 1]} intensity={14} distance={17} decay={2} color="#7fffe6" />
-      <pointLight ref={causticB} position={[5, 2.5, -1]} intensity={12} distance={17} decay={2} color="#67e8ff" />
+      <ambientLight intensity={0.52} color={mixColor(style.sea, "#4d9cb3", 0.4)} />
+      <hemisphereLight args={[mixColor(style.accent, "#66e4d8", 0.45), "#021018", 1.15]} />
+      <directionalLight position={[5, 11, 4]} intensity={2.2} color={style.accentSoft} />
+      <pointLight ref={causticA} position={[0, 2.5, 1]} intensity={14} distance={17} decay={2} color={style.accent} />
+      <pointLight
+        ref={causticB}
+        position={[5, 2.5, -1]}
+        intensity={12}
+        distance={17}
+        decay={2}
+        color={mixColor(style.secondary, "#67e8ff", 0.4)}
+      />
 
       {/* Deep-water backdrop */}
       <mesh position={[0, 3, -22]} renderOrder={-10} frustumCulled={false}>
@@ -512,7 +535,7 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
         color={accent}
         radius={0.1}
         opacity={0.95}
-        pulses={9}
+        pulses={Math.round(7 + energy * 3)}
         speed={1.55}
         reverse={isReturn}
         base={0.24}
@@ -524,7 +547,7 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
         color={accent}
         radius={0.25}
         opacity={0.15}
-        pulses={6}
+        pulses={Math.round(5 + energy * 2)}
         speed={1.3}
         reverse={isReturn}
         base={0.26}
@@ -536,7 +559,7 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
         color={coreColor}
         radius={0.03}
         opacity={0.5}
-        pulses={12}
+        pulses={Math.round(10 + energy * 3)}
         speed={2.0}
         reverse={isReturn}
         base={0.14}
@@ -575,7 +598,7 @@ export default function OceanAct({ passage, clockRef, direction }: OceanActProps
       <points ref={snowRef} geometry={snowGeo} frustumCulled={false}>
         <pointsMaterial
           map={getGlowTexture()}
-          color="#d6fff5"
+          color={style.accentSoft}
           size={0.075}
           sizeAttenuation
           transparent

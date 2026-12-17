@@ -5,13 +5,13 @@ interface BrandMarkProps {
 }
 
 /**
- * Dive's mark: a single point of light with three returning echoes.
- * Built inline so it stays crisp, themeable and dependency-free.
+ * Dive's mark: one calm wave and a small surface dot.
+ * Kept simple so it reads at 16px in the chat header and at 28px in welcome.
  */
-export default function BrandMark({ size = 28, className, title }: BrandMarkProps) {
+export default function BrandMark({ size = 24, className, title }: BrandMarkProps) {
   return (
     <svg
-      viewBox="0 0 32 32"
+      viewBox="0 0 24 24"
       width={size}
       height={size}
       className={className}
@@ -21,27 +21,22 @@ export default function BrandMark({ size = 28, className, title }: BrandMarkProp
       aria-label={title}
     >
       {title ? <title>{title}</title> : null}
-      <circle cx="8.6" cy="22.6" r="3.05" fill="var(--aqua, #7ff0cf)" />
       <path
-        d="M7.2 15.6c4.9-.5 8.9 1.4 11.2 5.3"
+        d="M3 14.4c1.7 0 1.7-1.6 3.4-1.6s1.7 1.6 3.4 1.6 1.7-1.6 3.4-1.6 1.7 1.6 3.4 1.6 1.7-1.6 3.4-1.6"
         stroke="currentColor"
-        strokeWidth="2"
+        strokeWidth="1.9"
         strokeLinecap="round"
+        strokeLinejoin="round"
       />
       <path
-        d="M6.3 10.3c7.8-.8 14.6 2.3 18 8.9"
+        d="M5.6 18.1c1.4 0 1.4-1.2 2.8-1.2s1.4 1.2 2.8 1.2 1.4-1.2 2.8-1.2 1.4 1.2 2.8 1.2 1.4-1.2 2.8-1.2"
         stroke="currentColor"
-        strokeWidth="1.8"
+        strokeWidth="1.7"
         strokeLinecap="round"
-        opacity="0.72"
+        strokeLinejoin="round"
+        opacity="0.45"
       />
-      <path
-        d="M7.5 5.5c10.3-.9 19 3 23.1 10.6"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        opacity="0.4"
-      />
+      <circle cx="12" cy="7.6" r="2.1" fill="var(--accent, #0f7a69)" />
     </svg>
   );
 }

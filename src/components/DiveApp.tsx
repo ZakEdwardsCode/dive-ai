@@ -139,6 +139,7 @@ function sanitizeLocationPreference(value: unknown): LocationPreference | null {
   }
   if (
     origin.source !== "precise" &&
+    origin.source !== "manual" &&
     origin.source !== "approximate" &&
     origin.source !== "demo"
   ) {
@@ -146,6 +147,7 @@ function sanitizeLocationPreference(value: unknown): LocationPreference | null {
   }
   if (
     value.mode !== "precise" &&
+    value.mode !== "manual" &&
     value.mode !== "approximate" &&
     value.mode !== "demo"
   ) {
@@ -162,6 +164,10 @@ function sanitizeLocationPreference(value: unknown): LocationPreference | null {
       countryCode:
         typeof origin.countryCode === "string" ? origin.countryCode : undefined,
       source: origin.source,
+      accuracyM:
+        typeof origin.accuracyM === "number" && Number.isFinite(origin.accuracyM)
+          ? origin.accuracyM
+          : undefined,
     },
     mode: value.mode,
     consentAt:

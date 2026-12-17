@@ -10,7 +10,7 @@ import {
 } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { ArrowRight, SkipForward } from "lucide-react";
-import { getStageAt } from "@/lib/passage";
+import { getStageAt, routeBrief, routeStyle } from "@/lib/passage";
 import { clamp } from "@/lib/geo";
 import type { JourneyOverlayProps, StageId } from "@/lib/types";
 import SceneCanvas from "./journey/SceneCanvas";
@@ -113,8 +113,11 @@ export default function JourneyOverlay({
   const { route } = passage;
   const { origin, campus, cable } = route;
   const compute = passage.compute;
-  const accent = campus.accent;
-  const accentSoft = campus.accentSoft;
+  const style = routeStyle(route);
+  const brief = routeBrief(route);
+  const accent = style.accent;
+  const accentSoft = style.accentSoft;
+  const accent2 = style.secondary;
 
   const initInfo = getStageAt(passage, 0);
   const [hud, setHud] = useState<HudState>({
@@ -329,7 +332,7 @@ export default function JourneyOverlay({
   const coolantC = Math.round(compute.coolantTempC + 17 * heat);
 
   const computeFlash = isCompute
-    ? Math.exp(-Math.pow((hud.progress - 0.36) / 0.058, 2)) * 0.82
+    ? Math.exp(-Math.pow((hud.progress - 0.36) / 0.07, 2)) * 0.34
     : 0;
 
   const excerpt = excerptFromMarkdown(answerText);
@@ -352,6 +355,7 @@ export default function JourneyOverlay({
   const rootStyle = {
     "--jv-accent": accent,
     "--jv-accent-soft": accentSoft,
+    "--jv-accent-2": accent2,
     "--jv-progress": `${(hud.overall * 100).toFixed(2)}%`,
   } as CSSProperties;
 
@@ -399,8 +403,6 @@ export default function JourneyOverlay({
 
       {/* Cinematic overlays */}
       <div className="jv-vignette" aria-hidden="true" />
-      <div className="jv-grain" aria-hidden="true" />
-      <div className="jv-frame" aria-hidden="true" />
       <div className="jv-letterbox jv-letterbox--top" aria-hidden="true" />
       <div className="jv-letterbox jv-letterbox--bottom" aria-hidden="true" />
       <div key={`${passage.id}-${stage.id}`} className="jv-wipe" aria-hidden="true" />
@@ -492,6 +494,14 @@ export default function JourneyOverlay({
         <div className="jv-kicker">
           <span className="jv-kicker-line" aria-hidden="true" />
           {stage.kicker}
+        </div>
+        <div className="jv-tags" aria-label="How this prompt is being read">
+          <span className="jv-tag jv-tag--strong">{brief.shortLabel}</span>
+          {brief.keywords.slice(0, 3).map((word) => (
+            <span key={word} className="jv-tag">
+              {word}
+            </span>
+          ))}
         </div>
         <h1 className="jv-title">{displayTitle(stage.title)}</h1>
         <p className="jv-subtitle">{stage.subtitle}</p>

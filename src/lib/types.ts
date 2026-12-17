@@ -2,7 +2,7 @@ export type Role = "user" | "assistant";
 
 export type Continent = "NA" | "SA" | "EU" | "AF" | "AS" | "OC" | "AN" | "XX";
 
-export type LocationSource = "precise" | "approximate" | "demo";
+export type LocationSource = "precise" | "manual" | "approximate" | "demo";
 
 export interface Place {
   id: string;
@@ -13,6 +13,39 @@ export interface Place {
   lon: number;
   continent: Continent;
   source: LocationSource;
+  /** GPS accuracy in metres, when the browser reports one. */
+  accuracyM?: number;
+}
+
+/** Visual motif that fits the kind of prompt being answered. */
+export type Motif = "signal" | "code" | "orbit" | "ticker" | "ink" | "trail" | "tide";
+
+/** A compact, deterministic reading of the prompt used by copy and scenes. */
+export interface PromptBrief {
+  /** Core of the prompt with question/intent words stripped, e.g. "F1 calendar in 2027". */
+  subject: string;
+  /** Up to three salient words shown as chips in the passage. */
+  keywords: string[];
+  intent: string;
+  cue: string;
+  shortLabel: string;
+  /** e.g. "code question" — used in "A {angle} bound for ...". */
+  angle: string;
+}
+
+/** Palette and motion parameters derived from the prompt and its campus. */
+export interface SceneStyle {
+  motif: Motif;
+  accent: string;
+  accentSoft: string;
+  secondary: string;
+  deep: string;
+  sea: string;
+  sky: string;
+  /** 0.7–1.15: drives particle speed, rack lighting and steam. */
+  energy: number;
+  /** 0–1: deterministic per-prompt variation for layouts and camera offsets. */
+  variation: number;
 }
 
 export type Domain =
@@ -80,6 +113,8 @@ export interface PassageRoute {
   rationale: string;
   via: string[];
   seed: number;
+  brief?: PromptBrief;
+  style?: SceneStyle;
 }
 
 export type StageId =

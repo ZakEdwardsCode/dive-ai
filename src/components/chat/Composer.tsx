@@ -26,8 +26,8 @@ export default function Composer({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    const next = Math.min(el.scrollHeight, 196);
-    el.style.height = `${Math.max(28, next)}px`;
+    const next = Math.min(el.scrollHeight, 200);
+    el.style.height = `${Math.max(24, next)}px`;
   }, [value]);
 
   const canSend = value.trim().length > 0 && value.length <= MAX_LENGTH && !streaming;
@@ -39,13 +39,11 @@ export default function Composer({
     }
   };
 
-  const showCount = value.length > 3400;
-
   return (
     <div className="composer-wrap">
       <div className={`composer${streaming ? " is-streaming" : ""}`}>
         <label htmlFor="dive-composer" className="sr-only">
-          Ask Dive anything
+          Message Dive
         </label>
         <textarea
           id="dive-composer"
@@ -54,35 +52,21 @@ export default function Composer({
           value={value}
           onChange={(event) => onChange(event.target.value.slice(0, MAX_LENGTH))}
           onKeyDown={handleKeyDown}
-          placeholder="Ask the deep end…"
+          placeholder="Message Dive"
           rows={1}
           maxLength={MAX_LENGTH}
-          aria-label="Ask Dive anything"
+          aria-label="Message Dive"
         />
-
-        <div className="composer__bar">
-          <div className="composer__hint">
-            <span className="composer__hint-desktop">
-              <kbd>Enter</kbd> to send <span className="composer__dot">·</span>{" "}
-              <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
-            </span>
-            <span className="composer__hint-mobile">Every prompt takes the scenic route.</span>
-            {showCount ? (
-              <span className="composer__count">
-                {value.length.toLocaleString("en-US")} / {MAX_LENGTH.toLocaleString("en-US")}
-              </span>
-            ) : null}
-          </div>
-
+        <div className="composer__actions">
           {streaming ? (
             <button
               type="button"
               className="composer__send composer__send--stop"
               onClick={onStop}
-              aria-label="Stop generating and close the passage"
+              aria-label="Stop generating"
               title="Stop"
             >
-              <Square size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />
+              <Square size={11} strokeWidth={0} fill="currentColor" aria-hidden="true" />
             </button>
           ) : (
             <button
@@ -90,17 +74,16 @@ export default function Composer({
               className="composer__send"
               onClick={onSend}
               disabled={!canSend}
-              aria-label="Send prompt"
-              title="Send prompt"
+              aria-label="Send message"
+              title="Send"
             >
-              <ArrowUp size={18} strokeWidth={2.4} aria-hidden="true" />
+              <ArrowUp size={18} strokeWidth={2.3} aria-hidden="true" />
             </button>
           )}
         </div>
       </div>
-
       <p className="composer__note">
-        Dive can make mistakes. Routes and water figures are an illustrative model.
+        Dive can make mistakes. Routes and water figures are modeled, not live data.
       </p>
     </div>
   );

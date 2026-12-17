@@ -4,6 +4,7 @@ import { memo, Suspense } from "react";
 import type { RefObject } from "react";
 import { Canvas } from "@react-three/fiber";
 import * as THREE from "three";
+import { routeStyle } from "@/lib/passage";
 import type { ActKind, Passage, StageDirection } from "@/lib/types";
 import type { MarkerRefs, SceneClock } from "./types";
 import HomeAct from "./HomeAct";
@@ -79,7 +80,7 @@ function SceneCanvasInner({ passage, clockRef, markersRef, worldKey }: SceneCanv
         gl.toneMapping = THREE.ACESFilmicToneMapping;
         gl.toneMappingExposure = 1.14;
         gl.outputColorSpace = THREE.SRGBColorSpace;
-        gl.setClearColor("#05090c", 1);
+        gl.setClearColor(routeStyle(passage.route).deep, 1);
       }}
     >
       <Suspense fallback={null}>

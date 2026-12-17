@@ -4,16 +4,21 @@ import { useEffect, useMemo, useRef } from "react";
 import type { RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { getStageAt } from "@/lib/passage";
+import { getStageAt, routeStyle } from "@/lib/passage";
 import { clamp, easeInOutCubic, lerp, smoothstep } from "@/lib/geo";
 import type { Passage } from "@/lib/types";
 import type { ActProps, SceneClock } from "./types";
 import PacketOrb from "./PacketOrb";
 import SkyDome from "./SkyDome";
+import PromptMotifs from "./PromptMotifs";
 import { getGlowTexture, mulberry32 } from "./utils";
 
 /** Where the exterior push-in cuts to the GPU hall. Must match the overlay flash. */
 export const COMPUTE_CUT = 0.36;
+
+function mixColor(a: string, b: string, t: number): string {
+  return `#${new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString()}`;
+}
 
 /* ================================================================== */
 /* Shaders                                                             */
@@ -63,6 +68,7 @@ const LED_VERT = /* glsl */ `
   uniform float uTime;
   uniform float uCompute;
   uniform float uFocal;
+  uniform float uEnergy;
   attribute float aSeed;
   attribute float aDepth;
   varying float vLit;
@@ -72,9 +78,9 @@ const LED_VERT = /* glsl */ `
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mv;
     float start = aDepth * 0.24 + aSeed * 0.16;
-    float ramp = smoothstep(start, start + 0.22, uCompute);
+    float ramp = smoothstep(start, start + 0.22, uCompute * (0.86 + 0.14 * uEnergy));
     float blink = 0.64 + 0.36 * sin(uTime * (2.0 + aSeed * 5.0) + aSeed * 39.0);
-    float spike = step(0.87, fract(aSeed * 13.7 + floor(uTime * (1.4 + aSeed * 2.0)) * 0.37));
+    float spike = step(0.91 - 0.05 * uEnergy, fract(aSeed * 13.7 + floor(uTime * (1.4 + aSeed * 2.0)) * 0.37));
     vLit = ramp * clamp(blink + spike * 0.55, 0.12, 1.35);
     vSeed = aSeed;
     vDepth = aDepth;
@@ -228,8 +234,9 @@ const HEAT_FRAG = /* glsl */ `
 /* ================================================================== */
 
 function ExteriorCampus({ passage, clockRef }: { passage: Passage; clockRef: RefObject<SceneClock> }) {
-  const { campus } = passage.route;
-  const accent = campus.accent;
+  const style = routeStyle(passage.route);
+  const accent = style.accent;
+  const { energy, variation } = style;
   const portalMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const bandMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const portalLightRef = useRef<THREE.PointLight>(null);
@@ -308,7 +315,7 @@ function ExteriorCampus({ passage, clockRef }: { passage: Passage; clockRef: Ref
     const pulse = 0.5 + 0.5 * Math.sin(time * 3.0);
     steamMat.uniforms.uTime.value = time;
     steamMat.uniforms.uPixelRatio.value = Math.min(1.6, state.gl.getPixelRatio());
-    steamMat.uniforms.uSteam.value = 0.46 + ep * 0.55;
+    steamMat.uniforms.uSteam.value = (0.4 + ep * 0.56) * (0.82 + 0.2 * energy);
     if (portalMatRef.current) {
       portalMatRef.current.opacity = 0.6 + 0.08 * pulse + ep * 0.14;
       portalMatRef.current.color.set("#ffd7a4");
@@ -323,17 +330,17 @@ function ExteriorCampus({ passage, clockRef }: { passage: Passage; clockRef: Ref
   return (
     <group>
       <SkyDome
-        top="#020711"
-        horizon="#14395a"
-        glow="#ffb160"
-        glowDir={[-0.66, 0.012, -0.75]}
-        intensity={0.58}
+        top={mixColor(style.deep, "#020711", 0.35)}
+        horizon={mixColor(style.sky, "#14395a", 0.4)}
+        glow={mixColor("#ffb160", style.secondary, 0.22)}
+        glowDir={[-0.66 + (variation - 0.5) * 0.08, 0.012, -0.75]}
+        intensity={0.54 + (energy - 0.9) * 0.2}
         radius={82}
       />
 
       {/* Lighting */}
-      <ambientLight intensity={0.34} color="#7394b4" />
-      <hemisphereLight args={["#355a78", "#03070b", 0.85]} />
+      <ambientLight intensity={0.34} color={mixColor(style.sky, "#7394b4", 0.5)} />
+      <hemisphereLight args={[mixColor(style.sky, "#355a78", 0.45), "#03070b", 0.85]} />
       <directionalLight position={[-9, 13, 7]} intensity={1.75} color="#93b9e2" />
       <directionalLight position={[8, 5, 10]} intensity={0.35} color="#ffb583" />
       <pointLight
@@ -462,7 +469,7 @@ function ExteriorCampus({ passage, clockRef }: { passage: Passage; clockRef: Ref
         <planeGeometry args={[10.4, 0.38]} />
         <meshBasicMaterial
           ref={bandMatRef}
-          color="#a9f6e5"
+          color={style.accentSoft}
           transparent
           opacity={0.78}
           toneMapped={false}
@@ -545,7 +552,7 @@ function ExteriorCampus({ passage, clockRef }: { passage: Passage; clockRef: Ref
       </mesh>
       <mesh position={[-7.7, 1.05, 0.616]}>
         <planeGeometry args={[3.6, 0.16]} />
-        <meshBasicMaterial color="#8fe9db" transparent opacity={0.55} toneMapped={false} />
+        <meshBasicMaterial color={mixColor(style.accent, "#8fe9db", 0.4)} transparent opacity={0.55} toneMapped={false} />
       </mesh>
       <mesh position={[-7.1, 0.52, 0.62]}>
         <planeGeometry args={[0.85, 0.56]} />
@@ -677,8 +684,10 @@ const _accent = new THREE.Color();
 const _warm = new THREE.Color();
 
 function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefObject<SceneClock> }) {
-  const { campus } = passage.route;
-  const accent = campus.accent;
+  const style = routeStyle(passage.route);
+  const accent = style.accent;
+  const { energy, motif, variation, secondary, accentSoft } = style;
+  const routeSeed = passage.route.seed;
 
   const rackGeo = useMemo(() => new THREE.BoxGeometry(RACK_W, RACK_H, RACK_D), []);
   const ventGeo = useMemo(() => new THREE.BoxGeometry(0.016, 0.012, 0.76), []);
@@ -834,7 +843,7 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
 
   /* LED points */
   const ledGeo = useMemo(() => {
-    const rng = mulberry32(733);
+    const rng = mulberry32(733 + (routeSeed % 991));
     const perRack = { cols: 5, rows: 12 };
     const count = racks.length * perRack.cols * perRack.rows;
     const pos = new Float32Array(count * 3);
@@ -869,7 +878,7 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
     geo.setAttribute("aDepth", new THREE.BufferAttribute(depth, 1));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.6, 0), 14);
     return geo;
-  }, [racks]);
+  }, [racks, routeSeed]);
 
   const ledMat = useMemo(
     () =>
@@ -878,6 +887,7 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
           uTime: { value: 0 },
           uCompute: { value: 0.05 },
           uFocal: { value: 1200 },
+          uEnergy: { value: energy },
           uAccent: { value: new THREE.Color(accent) },
           uWarm: { value: new THREE.Color("#ffb36b") },
         },
@@ -888,7 +898,7 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
         blending: THREE.AdditiveBlending,
         toneMapped: false,
       }),
-    [accent],
+    [accent, energy],
   );
 
   const panelMat = useMemo(
@@ -912,7 +922,7 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
 
   /* Bubbles inside coolant tubes */
   const bubbleGeo = useMemo(() => {
-    const rng = mulberry32(404);
+    const rng = mulberry32(404 + (routeSeed % 859));
     const perTube = 48;
     const count = TUBE_POSITIONS.length * perTube;
     const pos = new Float32Array(count * 3);
@@ -935,7 +945,7 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
     geo.setAttribute("aSeed", new THREE.BufferAttribute(seed, 1));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.8, -2.5), 6);
     return geo;
-  }, []);
+  }, [routeSeed]);
   const bubbleMat = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -958,7 +968,7 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
 
   /* Heat rising above the hero rack */
   const heatGeo = useMemo(() => {
-    const rng = mulberry32(808);
+    const rng = mulberry32(808 + (routeSeed % 811));
     const count = 112;
     const pos = new Float32Array(count * 3);
     const speed = new Float32Array(count);
@@ -979,7 +989,7 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
     geo.setAttribute("aSpread", new THREE.BufferAttribute(spread, 1));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 4.2, -2.5), 6);
     return geo;
-  }, []);
+  }, [routeSeed]);
   const heatMat = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -1062,6 +1072,7 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
   const orbRef = useRef<THREE.Group>(null);
   const orbLightRef = useRef<THREE.PointLight>(null);
   const ballastRef = useRef<THREE.Mesh>(null);
+  const motifProgressRef = useRef(0);
 
   useFrame((state) => {
     const elapsed = clockRef.current?.elapsedMs ?? 0;
@@ -1076,17 +1087,19 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
     const level = smoothstep(0.025, 0.82, q);
     const compute = clamp(level, 0, 1);
     const heat = smoothstep(0.12, 0.84, q);
+    motifProgressRef.current = compute;
 
     // LEDs
     const lu = ledMat.uniforms;
     lu.uTime.value = time;
     lu.uCompute.value = compute;
     lu.uFocal.value = focal;
+    lu.uEnergy.value = energy;
 
     // Hero rack panel
     const pu = panelMat.uniforms;
     pu.uTime.value = time;
-    pu.uLevel.value = clamp(level * 1.02, 0, 1);
+    pu.uLevel.value = clamp(level * (0.86 + 0.16 * energy), 0, 1);
     pu.uAccent.value.set(accent);
 
     // Coolant tubes
@@ -1122,10 +1135,10 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
 
     // Lights
     if (heroLightRef.current) {
-      heroLightRef.current.intensity = 10 + compute * 12;
+      heroLightRef.current.intensity = 7 + compute * 8;
       heroLightRef.current.color.set(accent);
     }
-    if (warmLightRef.current) warmLightRef.current.intensity = heat * 34;
+    if (warmLightRef.current) warmLightRef.current.intensity = heat * 20;
 
     // Answer orb forms in front of the hero rack, then launches toward the viewer.
     const grow = smoothstep(0.8, 0.9, q);
@@ -1133,7 +1146,7 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
     const orb = orbRef.current;
     if (orb) {
       orb.visible = grow > 0.002;
-      const s = grow * (0.8 + 0.1 * Math.sin(time * 6.5)) * (1 + launch * 0.5);
+      const s = grow * (0.8 + 0.1 * Math.sin(time * 6.5)) * (1 + launch * 0.3);
       orb.scale.setScalar(Math.max(0.001, s));
       orb.position.set(
         lerp(0, 0.16, launch),
@@ -1142,7 +1155,7 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
       );
     }
     if (orbLightRef.current) {
-      orbLightRef.current.intensity = grow * 22 + launch * 16;
+      orbLightRef.current.intensity = grow * 12 + launch * 6;
     }
     if (ballastRef.current) {
       // The halos ring behind the hero rack rotate very slowly.
@@ -1153,7 +1166,7 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
   return (
     <group>
       {/* Lighting */}
-      <ambientLight intensity={0.56} color="#88a4bd" />
+      <ambientLight intensity={0.48} color="#88a4bd" />
       <hemisphereLight args={["#3a627d", "#03080c", 0.95]} />
       <directionalLight position={[0, 6, 3]} intensity={0.95} color="#c6dcff" />
       <pointLight position={[-2.7, 2.8, 2.2]} intensity={5.5} distance={8} decay={2} color="#84b5dc" />
@@ -1274,6 +1287,18 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
         />
       </sprite>
 
+      {/* Prompt motif: a holographic emblem shaped by the prompt's domain */}
+      <PromptMotifs
+        key={motif}
+        motif={motif}
+        accent={accent}
+        accentSoft={accentSoft}
+        secondary={secondary}
+        variation={variation}
+        energy={energy}
+        progressRef={motifProgressRef}
+      />
+
       {/* Distant back wall */}
       <mesh position={[0, 2.2, -6.2]}>
         <planeGeometry args={[18, 9]} />
@@ -1360,7 +1385,7 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
 
       {/* Answer orb */}
       <group ref={orbRef} position={[0, 1.74, -3.28]} visible={false}>
-        <PacketOrb color="#ffb36b" size={1.24} glow={1.35} />
+        <PacketOrb color="#ffb36b" size={1.0} glow={0.95} />
         <pointLight ref={orbLightRef} color="#ffb36b" intensity={0} distance={9} decay={2} />
       </group>
     </group>
@@ -1374,6 +1399,11 @@ function InteriorHall({ passage, clockRef }: { passage: Passage; clockRef: RefOb
 export default function ComputeAct({ passage, clockRef }: ActProps) {
   const extRef = useRef<THREE.Group>(null);
   const intRef = useRef<THREE.Group>(null);
+  const style = routeStyle(passage.route);
+  const extBg = mixColor(style.deep, "#050b12", 0.4);
+  const extFog = mixColor(style.sea, "#0a1722", 0.45);
+  const intBg = mixColor(style.deep, "#02070c", 0.5);
+  const intFog = mixColor(style.sea, "#020a0f", 0.55);
 
   useFrame((state) => {
     const elapsed = clockRef.current?.elapsedMs ?? 0;
@@ -1384,10 +1414,10 @@ export default function ComputeAct({ passage, clockRef }: ActProps) {
 
     const scene = state.scene;
     if (scene.background instanceof THREE.Color) {
-      scene.background.set(cut ? "#02070c" : "#050b12");
+      scene.background.set(cut ? intBg : extBg);
     }
     if (scene.fog instanceof THREE.FogExp2) {
-      scene.fog.color.set(cut ? "#020a0f" : "#0a1722");
+      scene.fog.color.set(cut ? intFog : extFog);
       scene.fog.density = cut ? 0.025 : 0.012;
     }
 
@@ -1429,8 +1459,8 @@ export default function ComputeAct({ passage, clockRef }: ActProps) {
 
   return (
     <>
-      <color attach="background" args={["#050b12"]} />
-      <fogExp2 attach="fog" args={["#0a1722", 0.012]} />
+      <color attach="background" args={[extBg]} />
+      <fogExp2 attach="fog" args={[extFog, 0.012]} />
       <group ref={extRef}>
         <ExteriorCampus passage={passage} clockRef={clockRef} />
       </group>

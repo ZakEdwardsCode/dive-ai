@@ -191,8 +191,8 @@ export function cityByName(name: string): City | undefined {
   return CITIES.find((city) => city.name === name);
 }
 
-/** Turn precise coordinates into a friendly, private origin label. */
-export function placeFromCoords(lat: number, lon: number, source: "precise" | "approximate" = "precise"): Place {
+/** Closest known city, used for a friendly fallback label and continent. */
+export function nearestCity(lat: number, lon: number): { city: City; km: number } {
   let nearest = CITIES[0];
   let nearestKm = Number.POSITIVE_INFINITY;
   for (const city of CITIES) {
@@ -202,11 +202,21 @@ export function placeFromCoords(lat: number, lon: number, source: "precise" | "a
       nearest = city;
     }
   }
+  return { city: nearest, km: nearestKm };
+}
+
+/** Turn coordinates into a friendly, private origin label. */
+export function placeFromCoords(
+  lat: number,
+  lon: number,
+  source: "precise" | "approximate" = "precise",
+): Place {
+  const { city: nearest, km: nearestKm } = nearestCity(lat, lon);
   const close = nearestKm <= 28;
   return {
-    id: `geo-${lat.toFixed(2)}-${lon.toFixed(2)}`,
+    id: `geo-${lat.toFixed(3)}-${lon.toFixed(3)}`,
     label: close ? nearest.name : `Near ${nearest.name}`,
-    region: `${nearest.region}, ${nearest.country}`,
+    region: `${nearest.country}${close ? "" : ` · about ${Math.round(nearestKm)} km away`}`,
     countryCode: nearest.countryCode,
     lat,
     lon,

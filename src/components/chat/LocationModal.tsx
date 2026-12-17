@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowRight,
   Check,
-  Globe2,
   LoaderCircle,
   LocateFixed,
+  MapPin,
+  Search,
   ShieldCheck,
   TriangleAlert,
   X,
@@ -25,7 +25,21 @@ interface LocationModalProps {
   onConfirm: (pref: LocationPreference) => void;
 }
 
-type Choice = "precise" | "approximate";
+type GeoFailureCode =
+  | "insecure"
+  | "unsupported"
+  | "denied"
+  | "unavailable"
+  | "timeout"
+  | "unknown";
+
+class GeoFailure extends Error {
+  code: GeoFailureCode;
+  constructor(code: GeoFailureCode) {
+    super(code);
+    this.code = code;
+  }
+}
 
 function looksLikePlace(value: unknown): value is Place {
   if (!value || typeof value !== "object") return false;
@@ -41,56 +55,10 @@ function looksLikePlace(value: unknown): value is Place {
     typeof candidate.id === "string" &&
     typeof candidate.continent === "string" &&
     (candidate.source === "precise" ||
+      candidate.source === "manual" ||
       candidate.source === "approximate" ||
       candidate.source === "demo")
   );
-}
-
-function resolvePreciseLocation(): Promise<Place> {
-  return new Promise((resolve, reject) => {
-    if (typeof window === "undefined" || !("geolocation" in navigator)) {
-      reject(
-        new Error(
-          "This browser cannot share a precise location. Switch to approximate, or try again.",
-        ),
-      );
-      return;
-    }
-
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        resolve(
-          placeFromCoords(
-            position.coords.latitude,
-            position.coords.longitude,
-            "precise",
-          ),
-        );
-      },
-      (geoError) => {
-        if (geoError.code === geoError.PERMISSION_DENIED) {
-          reject(
-            new Error(
-              "Location permission was blocked. Switch to approximate, or allow location in your browser and try again.",
-            ),
-          );
-        } else if (geoError.code === geoError.TIMEOUT) {
-          reject(
-            new Error(
-              "Your device took too long to find a precise fix. Switch to approximate, or try again.",
-            ),
-          );
-        } else {
-          reject(
-            new Error(
-              "We could not get a precise fix just now. Switch to approximate, or try again.",
-            ),
-          );
-        }
-      },
-      { enableHighAccuracy: false, timeout: 9000, maximumAge: 300000 },
-    );
-  });
 }
 
 function timeoutSignal(ms: number): AbortSignal | undefined {
@@ -98,6 +66,73 @@ function timeoutSignal(ms: number): AbortSignal | undefined {
     return AbortSignal.timeout(ms);
   }
   return undefined;
+}
+
+function getGpsPosition(): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => {
+    if (typeof window !== "undefined" && window.isSecureContext === false) {
+      reject(new GeoFailure("insecure"));
+      return;
+    }
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      reject(new GeoFailure("unsupported"));
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => resolve(position),
+      (geoError) => {
+        if (geoError.code === geoError.PERMISSION_DENIED) {
+          reject(new GeoFailure("denied"));
+        } else if (geoError.code === geoError.TIMEOUT) {
+          reject(new GeoFailure("timeout"));
+        } else if (geoError.code === geoError.POSITION_UNAVAILABLE) {
+          reject(new GeoFailure("unavailable"));
+        } else {
+          reject(new GeoFailure("unknown"));
+        }
+      },
+      // Network-based fixes resolve faster indoors and are plenty accurate
+      // for placing a starting point on the map. Timeout stays generous for phones.
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
+    );
+  });
+}
+
+function geoFailureMessage(failure: unknown): string {
+  const code = failure instanceof GeoFailure ? failure.code : "unknown";
+  switch (code) {
+    case "insecure":
+      return "Location needs a secure HTTPS connection. Enter your town or postcode below.";
+    case "unsupported":
+      return "This browser does not share location. Enter your town or postcode below.";
+    case "denied":
+      return "Location access is off for this site. On iPhone or iPad: tap the “aA” or “…” menu in the address bar, open Website Settings, set Location to Allow, then try again. Or enter your town or postcode below.";
+    case "timeout":
+      return "Your device took too long to get a fix. Try again, or enter your town or postcode below.";
+    case "unavailable":
+      return "Your device could not get a position right now. Try again, or enter your town or postcode below.";
+    default:
+      return "We could not read your location just now. Try again, or enter your town or postcode below.";
+  }
+}
+
+async function reverseGeocode(lat: number, lon: number): Promise<Place | null> {
+  try {
+    const response = await fetch(
+      `/api/place?lat=${encodeURIComponent(lat.toFixed(5))}&lon=${encodeURIComponent(lon.toFixed(5))}`,
+      { cache: "no-store", signal: timeoutSignal(6500) },
+    );
+    if (!response.ok) return null;
+    const data: unknown = await response.json();
+    if (data && typeof data === "object") {
+      const place = (data as { place?: unknown }).place;
+      if (looksLikePlace(place)) return place;
+    }
+  } catch {
+    // Naming the place is optional; raw coordinates still work.
+  }
+  return null;
 }
 
 async function resolveApproximateLocation(): Promise<Place> {
@@ -128,17 +163,9 @@ async function resolveApproximateLocation(): Promise<Place> {
       if (looksLikePlace(data)) {
         return {
           ...data,
-          source:
-            data.source === "demo"
-              ? "demo"
-              : "approximate",
+          region: data.region.replace(/\s*·\s*approximate$/i, ""),
+          source: data.source === "demo" ? "demo" : "approximate",
         };
-      }
-      if (data && typeof data === "object") {
-        const coords = data as { lat?: unknown; lon?: unknown };
-        if (typeof coords.lat === "number" && typeof coords.lon === "number") {
-          return placeFromCoords(coords.lat, coords.lon, "approximate");
-        }
       }
     }
   } catch {
@@ -148,11 +175,34 @@ async function resolveApproximateLocation(): Promise<Place> {
   return getDemoOrigin();
 }
 
-function modeLabel(pref: LocationPreference | null): string {
+function modeText(pref: LocationPreference | null): string {
   if (!pref) return "";
-  if (pref.mode === "precise" || pref.origin.source === "precise") return "Precise";
+  if (pref.origin.source === "precise" || pref.mode === "precise") return "Exact";
+  if (pref.origin.source === "manual" || pref.mode === "manual") return "Chosen place";
   if (pref.mode === "approximate" && pref.origin.source !== "demo") return "Approximate";
-  return "Demo origin";
+  return "Sample origin";
+}
+
+function precisionLine(place: Place): string {
+  if (place.source === "precise") {
+    if (typeof place.accuracyM === "number" && Number.isFinite(place.accuracyM)) {
+      const accuracy =
+        place.accuracyM >= 1000
+          ? `${(place.accuracyM / 1000).toFixed(1)} km`
+          : `${Math.max(1, Math.round(place.accuracyM))} m`;
+      return `Exact location · within about ${accuracy}`;
+    }
+    return "Exact location";
+  }
+  if (place.source === "manual") return "Chosen place";
+  if (place.source === "approximate") return "Approximate region";
+  return "Sample origin";
+}
+
+function coordsText(lat: number, lon: number): string {
+  const ns = lat >= 0 ? "N" : "S";
+  const ew = lon >= 0 ? "E" : "W";
+  return `${Math.abs(lat).toFixed(2)}° ${ns}, ${Math.abs(lon).toFixed(2)}° ${ew}`;
 }
 
 export default function LocationModal({
@@ -163,248 +213,389 @@ export default function LocationModal({
   onClose,
   onConfirm,
 }: LocationModalProps) {
-  const [choice, setChoice] = useState<Choice>("approximate");
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<Place[]>([]);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searched, setSearched] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Place | null>(null);
+  const [gpsBusy, setGpsBusy] = useState(false);
+  const [approxBusy, setApproxBusy] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
-  const [resolving, setResolving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const openRef = useRef(open);
   openRef.current = open;
 
-  const working = resolving || busy;
-  const dialogRef = useDialog<HTMLDivElement>(open, onClose, !working);
+  const pending = gpsBusy || approxBusy || busy;
+  const dialogRef = useDialog<HTMLDivElement>(open, onClose, !pending);
 
   useEffect(() => {
     if (!open) return;
-    setChoice(initial?.mode === "precise" ? "precise" : "approximate");
+    setQuery("");
+    setResults([]);
+    setSearchBusy(false);
+    setSearched(false);
+    setSearchError(null);
+    setSelected(null);
+    setGpsBusy(false);
+    setApproxBusy(false);
+    setGeoError(null);
     setConsent(dialogMode === "settings" ? Boolean(initial) : false);
-    setResolving(false);
-    setError(null);
-  }, [open, initial, dialogMode]);
+  }, [open, dialogMode, initial]);
+
+  // Search towns and postcodes as the user types.
+  useEffect(() => {
+    if (!open) return;
+    const q = query.trim();
+    if (q.length < 2) {
+      setResults([]);
+      setSearched(false);
+      setSearchBusy(false);
+      setSearchError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSearchBusy(true);
+    setSearchError(null);
+    setSearched(false);
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/place?q=${encodeURIComponent(q)}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const data: unknown = await response.json().catch(() => null);
+        if (!response.ok) {
+          const detail =
+            data && typeof data === "object" && typeof (data as { error?: unknown }).error === "string"
+              ? (data as { error: string }).error
+              : "Place search is unavailable right now.";
+          throw new Error(detail);
+        }
+        const rawList =
+          data && typeof data === "object" && Array.isArray((data as { results?: unknown }).results)
+            ? ((data as { results: unknown[] }).results)
+            : [];
+        const list = rawList.filter(looksLikePlace).slice(0, 5);
+        if (controller.signal.aborted) return;
+        setResults(list);
+        setSearched(true);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setResults([]);
+        setSearched(true);
+        setSearchError(
+          error instanceof Error && error.message
+            ? error.message
+            : "Place search is unavailable right now.",
+        );
+      } finally {
+        if (!controller.signal.aborted) setSearchBusy(false);
+      }
+    }, 400);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [query, open]);
 
   if (!open) return null;
 
-  const handleLaunch = async () => {
-    if (!consent || working) return;
-    setError(null);
-    setResolving(true);
+  const isFirstRun = dialogMode === "first-run";
 
+  const choosePlace = (place: Place) => {
+    setSelected(place);
+    setGeoError(null);
+  };
+
+  const handleUseGps = async () => {
+    if (pending) return;
+    setGeoError(null);
+    setGpsBusy(true);
     try {
-      let origin: Place;
-      if (choice === "precise") {
-        origin = await resolvePreciseLocation();
-      } else {
-        origin = await resolveApproximateLocation();
+      const position = await getGpsPosition();
+      const latitude = position.coords.latitude;
+      const longitude = position.coords.longitude;
+      const accuracy = position.coords.accuracy;
+
+      let place = await reverseGeocode(latitude, longitude);
+      if (!place) {
+        place = placeFromCoords(latitude, longitude, "precise");
       }
 
+      const precise: Place = {
+        ...place,
+        lat: latitude,
+        lon: longitude,
+        source: "precise",
+        accuracyM:
+          typeof accuracy === "number" && Number.isFinite(accuracy)
+            ? Math.round(accuracy)
+            : undefined,
+      };
+
       if (!openRef.current) return;
-      onConfirm({
-        origin,
-        mode: origin.source,
-        consentAt: Date.now(),
-      });
-    } catch (err) {
+      setSelected(precise);
+      setQuery("");
+      setResults([]);
+      setSearched(false);
+    } catch (error) {
       if (!openRef.current) return;
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Something got in the way. Try again, or switch to approximate.",
-      );
+      setGeoError(geoFailureMessage(error));
     } finally {
-      if (openRef.current) setResolving(false);
+      if (openRef.current) setGpsBusy(false);
     }
   };
 
-  const isFirstRun = dialogMode === "first-run";
+  const handleUseApprox = async () => {
+    if (pending) return;
+    setGeoError(null);
+    setApproxBusy(true);
+    try {
+      const place = await resolveApproximateLocation();
+      if (!openRef.current) return;
+      setSelected(place);
+      setGeoError(null);
+    } finally {
+      if (openRef.current) setApproxBusy(false);
+    }
+  };
+
+  const canContinue = Boolean(selected) && consent && !pending;
+
+  const handleContinue = () => {
+    if (!selected || !consent || pending) return;
+    onConfirm({
+      origin: selected,
+      mode: selected.source,
+      consentAt: Date.now(),
+    });
+  };
 
   return (
     <div
       className="modal-backdrop"
       role="presentation"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !working) onClose();
+        if (event.target === event.currentTarget && !pending) onClose();
       }}
     >
       <div
-        className="loc-dialog"
+        className="modal loc-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="location-title"
         aria-describedby="location-desc"
-        aria-busy={working}
+        aria-busy={gpsBusy || approxBusy}
         ref={dialogRef}
         tabIndex={-1}
       >
-        <button
-          type="button"
-          className="modal__close"
-          onClick={onClose}
-          aria-label="Close location settings"
-          disabled={working}
-        >
-          <X size={18} aria-hidden="true" />
-        </button>
-
-        <div className="modal__glow" aria-hidden="true" />
-
-        <form
-          className="loc-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void handleLaunch();
-          }}
-        >
-          <header className="loc__header">
-            <span className="modal__eyebrow">
-              <span className="modal__eyebrow-dot" aria-hidden="true" />
-              {isFirstRun ? "Before we dive" : "Journey settings"}
-            </span>
-            <h2 id="location-title" className="modal__title">
-              Where should the <em>passage begin?</em>
+        <header className="loc-head">
+          <div>
+            <h2 id="location-title" className="loc-title">
+              {isFirstRun ? "Where are you sending from?" : "Starting point"}
             </h2>
-            <p id="location-desc" className="modal__lead">
-              Dive draws the route from your router to a compute campus. Choose
-              how precisely we place your starting point.
+            <p id="location-desc" className="loc-lead">
+              Dive starts each passage at your router. Use your exact location, or
+              choose a town.
             </p>
-            {!isFirstRun && initial ? (
-              <p className="loc__current">
-                <span className="loc__current-dot" aria-hidden="true" />
-                Currently starting from <strong>{initial.origin.label}</strong>{" "}
-                <span>· {modeLabel(initial)}</span>
-              </p>
-            ) : null}
-          </header>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onClose}
+            aria-label="Close location settings"
+            disabled={pending}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </header>
 
-          <fieldset className="loc__options" disabled={working}>
-            <legend className="sr-only">Location precision</legend>
+        <div className="loc-body">
+          {initial && initial.origin ? (
+            <p className="loc-current">
+              <MapPin size={14} aria-hidden="true" />
+              Currently starting from <strong>{initial.origin.label}</strong>
+              <span>· {modeText(initial)}</span>
+            </p>
+          ) : null}
 
-            <label
-              className={`loc-option${choice === "precise" ? " is-selected" : ""}`}
-            >
-              <input
-                type="radio"
-                name="dive-location-choice"
-                value="precise"
-                className="loc-option__radio"
-                checked={choice === "precise"}
-                onChange={() => {
-                  setChoice("precise");
-                  setError(null);
-                }}
-                data-autofocus={choice === "precise" ? "" : undefined}
-              />
-              <span className="loc-option__indicator" aria-hidden="true">
-                <span className="loc-option__indicator-dot" />
-              </span>
-              <span className="loc-option__icon" aria-hidden="true">
-                <LocateFixed size={19} />
-              </span>
-              <span className="loc-option__copy">
-                <span className="loc-option__title-row">
-                  <span className="loc-option__title">Precise location</span>
-                  <span className="loc-option__badge">Browser permission</span>
-                </span>
-                <span className="loc-option__desc">
-                  Use this device&apos;s coordinates, so the trip starts at your
-                  doorstep. Your browser will ask for permission.
-                </span>
-              </span>
-            </label>
-
-            <label
-              className={`loc-option${choice === "approximate" ? " is-selected" : ""}`}
-            >
-              <input
-                type="radio"
-                name="dive-location-choice"
-                value="approximate"
-                className="loc-option__radio"
-                checked={choice === "approximate"}
-                onChange={() => {
-                  setChoice("approximate");
-                  setError(null);
-                }}
-                data-autofocus={choice === "approximate" ? "" : undefined}
-              />
-              <span className="loc-option__indicator" aria-hidden="true">
-                <span className="loc-option__indicator-dot" />
-              </span>
-              <span className="loc-option__icon" aria-hidden="true">
-                <Globe2 size={19} />
-              </span>
-              <span className="loc-option__copy">
-                <span className="loc-option__title-row">
-                  <span className="loc-option__title">Approximate location</span>
-                  <span className="loc-option__badge loc-option__badge--soft">
-                    No prompt
-                  </span>
-                </span>
-                <span className="loc-option__desc">
-                  Use your network region. Faster and less precise, with no
-                  permission prompt.
-                </span>
-              </span>
-            </label>
-          </fieldset>
-
-          {error ? (
-            <div className="loc__error" role="alert">
+          <button
+            type="button"
+            className="btn btn--primary loc-gps"
+            onClick={() => void handleUseGps()}
+            disabled={pending}
+          >
+            {gpsBusy ? (
+              <LoaderCircle size={17} className="spin" aria-hidden="true" />
+            ) : (
+              <LocateFixed size={17} aria-hidden="true" />
+            )}
+            {gpsBusy ? "Finding your location…" : "Use my current location"}
+          </button>
+          {geoError ? (
+            <div className="loc-error" role="alert">
               <TriangleAlert size={16} aria-hidden="true" />
-              <span>{error}</span>
+              <span>{geoError}</span>
             </div>
           ) : null}
 
-          <label className="consent">
+          <div className="loc-or" aria-hidden="true">
+            <span>or search for a town or postcode</span>
+          </div>
+
+          <div className="loc-search">
+            <label htmlFor="dive-place-search" className="sr-only">
+              Town, city or postcode
+            </label>
+            <div className="loc-search__field">
+              <Search size={16} aria-hidden="true" />
+              <input
+                id="dive-place-search"
+                type="text"
+                inputMode="search"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="e.g. Stoke-on-Trent or SW1A"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  if (selected && selected.source === "manual") setSelected(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    if (results[0]) {
+                      choosePlace(results[0]);
+                      setQuery("");
+                      setResults([]);
+                      setSearched(false);
+                    }
+                  }
+                }}
+                aria-controls="dive-place-results"
+                disabled={pending}
+              />
+              {searchBusy ? (
+                <LoaderCircle size={15} className="spin loc-search__spin" aria-hidden="true" />
+              ) : null}
+            </div>
+
+            {results.length > 0 ? (
+              <ul id="dive-place-results" className="loc-results" role="listbox" aria-label="Matching places">
+                {results.map((place) => (
+                  <li key={place.id} role="option" aria-selected={selected?.id === place.id}>
+                    <button
+                      type="button"
+                      className="loc-result"
+                      onClick={() => {
+                        choosePlace(place);
+                        setQuery("");
+                        setResults([]);
+                        setSearched(false);
+                      }}
+                    >
+                      <MapPin size={15} aria-hidden="true" />
+                      <span className="loc-result__text">
+                        <strong>{place.label}</strong>
+                        <span>{place.region}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
+            {searchError ? (
+              <p className="loc-note loc-note--error" role="status">
+                {searchError}
+              </p>
+            ) : null}
+            {!searchBusy &&
+            searched &&
+            !searchError &&
+            results.length === 0 &&
+            query.trim().length >= 2 ? (
+              <p className="loc-note" role="status">
+                No places matched. Try a nearby town or postcode.
+              </p>
+            ) : null}
+          </div>
+
+          {selected ? (
+            <div className="loc-selected" role="status">
+              <span className="loc-selected__icon" aria-hidden="true">
+                <Check size={15} strokeWidth={2.6} />
+              </span>
+              <div className="loc-selected__text">
+                <strong>{selected.label}</strong>
+                <span>{selected.region}</span>
+                <span className="loc-selected__meta">
+                  {precisionLine(selected)}
+                  {selected.source === "precise"
+                    ? ` · ${coordsText(selected.lat, selected.lon)}`
+                    : ""}
+                </span>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="loc-secondary">
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => void handleUseApprox()}
+              disabled={pending}
+            >
+              {approxBusy ? (
+                <LoaderCircle size={13} className="spin" aria-hidden="true" />
+              ) : null}
+              Use an approximate region instead
+            </button>
+          </div>
+
+          <p className="loc-privacy">
+            <ShieldCheck size={14} aria-hidden="true" />
+            Saved in this browser only. Coordinates go to OpenStreetMap just to
+            name your place; Dive does not store them.
+          </p>
+        </div>
+
+        <footer className="loc-foot">
+          <label className="loc-consent">
             <input
               type="checkbox"
-              className="consent__input"
               checked={consent}
               onChange={(event) => setConsent(event.target.checked)}
-              disabled={working}
+              disabled={busy}
             />
-            <span className="consent__box" aria-hidden="true">
-              <Check size={13} strokeWidth={3} />
+            <span className="loc-consent__box" aria-hidden="true">
+              <Check size={12} strokeWidth={3} />
             </span>
-            <span className="consent__text">
-              I understand the route, campus, and water figures are an{" "}
-              <strong>illustrative model</strong> — not live network or facility
-              telemetry.
+            <span>
+              I understand the route, campus and water figures are an illustrative
+              model, not live data.
             </span>
           </label>
 
-          <p className="loc__privacy">
-            <ShieldCheck size={14} aria-hidden="true" />
-            Your coordinates stay in this browser. Dive does not save your
-            location on a server.
-          </p>
-
-          <div className="loc__actions">
-            <button
-              type="button"
-              className="btn btn--ghost"
-              onClick={onClose}
-              disabled={working}
-            >
+          <div className="loc-actions">
+            <button type="button" className="btn btn--ghost" onClick={onClose} disabled={pending}>
               Cancel
             </button>
             <button
-              type="submit"
-              className="btn btn--primary btn--wide"
-              disabled={!consent || working}
+              type="button"
+              className="btn btn--primary"
+              onClick={handleContinue}
+              disabled={!canContinue}
             >
-              {working ? (
-                <>
-                  <LoaderCircle size={16} className="spin" aria-hidden="true" />
-                  Finding your starting point…
-                </>
-              ) : (
-                <>
-                  {isFirstRun ? "Launch the passage" : "Save starting point"}
-                  <ArrowRight size={16} aria-hidden="true" />
-                </>
-              )}
+              {isFirstRun ? "Start passage" : "Save starting point"}
             </button>
           </div>
-        </form>
+        </footer>
       </div>
     </div>
   );

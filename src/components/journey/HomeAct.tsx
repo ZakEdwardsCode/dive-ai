@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import type { RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { getStageAt } from "@/lib/passage";
+import { getStageAt, routeStyle } from "@/lib/passage";
 import { clamp, easeInOutCubic, easeOutCubic, lerp, smoothstep } from "@/lib/geo";
 import type { StageDirection } from "@/lib/types";
 import type { ActProps } from "./types";
@@ -20,8 +20,11 @@ const ROUTER_MARKER = new THREE.Vector3(1.32, 0.78, 1.5);
 const WIFI_ARC = Math.PI * 0.82;
 const WIFI_ROT = (Math.PI - WIFI_ARC) / 2;
 
-const ORB_COLOR = "#7ff0cf";
 const WARM_COLOR = "#ffb36b";
+
+function mixColor(a: string, b: string, t: number): string {
+  return `#${new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString()}`;
+}
 
 const _curvePos = new THREE.Vector3();
 
@@ -89,8 +92,11 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
   const ledRef = useRef<THREE.Mesh>(null);
   const ledRingRef = useRef<THREE.Mesh>(null);
 
+  const style = routeStyle(passage.route);
+  const { variation, energy } = style;
+  const { seed } = passage.route;
   const isArrival = direction === "arrive";
-  const orbColor = isArrival ? WARM_COLOR : ORB_COLOR;
+  const orbColor = isArrival ? WARM_COLOR : style.accent;
 
   const windowMaterial = useMemo(
     () =>
@@ -114,13 +120,17 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
           new THREE.Vector3(1.7, 0.95, 1.32),
           new THREE.Vector3(2.85, 2.45, 0.55),
           new THREE.Vector3(5.15, 4.35, -2.7),
-          new THREE.Vector3(10.8, 6.3, -8.6),
+          new THREE.Vector3(
+            10.8 + (variation - 0.5) * 1.8,
+            6.3 + (variation - 0.5) * 0.8,
+            -8.6,
+          ),
         ],
         false,
         "catmullrom",
         0.45,
       ),
-    [],
+    [variation],
   );
 
   const wireCurve = useMemo(
@@ -141,13 +151,18 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
   );
 
   const grid = useMemo(() => {
-    const helper = new THREE.GridHelper(13, 26, new THREE.Color("#1f6266"), new THREE.Color("#113840"));
+    const helper = new THREE.GridHelper(
+      13,
+      26,
+      new THREE.Color(mixColor(style.accent, "#1f6266", 0.45)),
+      new THREE.Color(mixColor(style.sea, "#113840", 0.45)),
+    );
     const mat = helper.material as THREE.LineBasicMaterial;
     mat.transparent = true;
-    mat.opacity = 0.26;
+    mat.opacity = 0.22 + energy * 0.06;
     mat.depthWrite = false;
     return helper;
-  }, []);
+  }, [style.accent, style.sea, energy]);
   useEffect(
     () => () => {
       grid.geometry.dispose();
@@ -157,9 +172,14 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
   );
 
   const treeScales = useMemo(() => {
-    const rng = mulberry32(19);
+    const rng = mulberry32(19 + (seed % 503));
     return TREES.map(() => 0.78 + rng() * 0.42);
-  }, []);
+  }, [seed]);
+
+  const litHouses = useMemo(() => {
+    const rng = mulberry32(53 + (seed % 601));
+    return MINI_HOUSES.map((h) => h.lit || rng() > 0.42);
+  }, [seed]);
 
   useFrame((state) => {
     const clock = clockRef.current;
@@ -325,19 +345,19 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
 
   return (
     <>
-      <color attach="background" args={["#030810"]} />
+      <color attach="background" args={[mixColor(style.deep, "#030810", 0.35)]} />
       <SkyDome
-        top="#02060f"
-        horizon="#10304a"
-        glow="#ffab68"
+        top={mixColor(style.deep, "#02060f", 0.35)}
+        horizon={mixColor(style.sky, "#10304a", 0.45)}
+        glow={mixColor("#ffab68", style.secondary, 0.18)}
         glowDir={[-0.74, 0.01, -0.68]}
-        intensity={0.32}
+        intensity={0.3 + variation * 0.06}
       />
 
       {/* Lighting */}
-      <ambientLight intensity={0.42} color="#7a9ab4" />
-      <hemisphereLight args={["#2e5068", "#030709", 1.0]} />
-      <directionalLight position={[-6.5, 9.5, 4.5]} intensity={2.0} color="#93b9ff" />
+      <ambientLight intensity={0.42} color={mixColor(style.sky, "#7a9ab4", 0.45)} />
+      <hemisphereLight args={[mixColor(style.sky, "#2e5068", 0.5), "#030709", 1.0]} />
+      <directionalLight position={[-6.5, 9.5, 4.5]} intensity={2.0} color={style.accentSoft} />
       <directionalLight position={[6, 3, 5]} intensity={0.45} color="#ffbf8c" />
       <pointLight
         ref={warmLightRef}
@@ -353,7 +373,7 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
         intensity={9}
         distance={5}
         decay={2}
-        color="#7ff0cf"
+        color={style.accent}
       />
 
       {/* Diorama base */}
@@ -365,7 +385,7 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
         <mesh key={r} rotation-x={-Math.PI / 2} position={[0, -0.292, 0]}>
           <ringGeometry args={[r - 0.012, r + 0.012, 120]} />
           <meshBasicMaterial
-            color="#57d9c8"
+            color={mixColor(style.accent, "#57d9c8", 0.45)}
             transparent
             opacity={0.12}
             side={THREE.DoubleSide}
@@ -381,7 +401,7 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
       <mesh rotation-x={Math.PI / 2} position={[0, -0.018, 0]}>
         <torusGeometry args={[7.73, 0.018, 8, 128]} />
         <meshBasicMaterial
-          color="#60ead0"
+          color={style.accent}
           transparent
           opacity={0.52}
           blending={THREE.AdditiveBlending}
@@ -396,7 +416,7 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
         <mesh key={r} rotation-x={-Math.PI / 2} position={[0, 0.022, 0]}>
           <ringGeometry args={[r - 0.01, r + 0.01, 110]} />
           <meshBasicMaterial
-            color="#67e3cf"
+            color={mixColor(style.accent, "#67e3cf", 0.5)}
             transparent
             opacity={0.17}
             side={THREE.DoubleSide}
@@ -428,9 +448,9 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
           <mesh position={[-h.w * 0.14, h.h * 0.46, h.d / 2 + 0.007]}>
             <planeGeometry args={[h.w * 0.32, h.h * 0.24]} />
             <meshBasicMaterial
-              color={h.lit ? "#ffd08b" : "#68c9bd"}
+              color={litHouses[i] ? "#ffd08b" : style.accentSoft}
               transparent
-              opacity={h.lit ? 0.82 : 0.4}
+              opacity={litHouses[i] ? 0.82 : 0.4}
               toneMapped={false}
             />
           </mesh>
@@ -504,7 +524,7 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
         </mesh>
         <mesh position={[-1.36, 2.31, -0.1]}>
           <boxGeometry args={[0.16, 0.06, 1.98]} />
-          <meshBasicMaterial color="#7ff0cf" transparent opacity={0.35} toneMapped={false} />
+          <meshBasicMaterial color={style.accentSoft} transparent opacity={0.35} toneMapped={false} />
         </mesh>
 
         {/* lower window */}
@@ -553,7 +573,7 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
       </mesh>
       <mesh position={[ROUTER.x, 0.175, ROUTER.z]}>
         <boxGeometry args={[1.76, 0.014, 1.22]} />
-        <meshBasicMaterial color="#7ff0cf" transparent opacity={0.25} toneMapped={false} />
+        <meshBasicMaterial color={style.accent} transparent opacity={0.25} toneMapped={false} />
       </mesh>
       <group position={ROUTER}>
         {/* body */}
@@ -570,7 +590,7 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
           <torusGeometry args={[0.275, 0.017, 8, 56]} />
           <meshBasicMaterial
             ref={ledRingRef}
-            color="#7ff0cf"
+            color={style.accent}
             transparent
             opacity={0.75}
             blending={THREE.AdditiveBlending}
@@ -611,7 +631,7 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
           >
             <torusGeometry args={[0.55, 0.013, 6, 44, WIFI_ARC]} />
             <meshBasicMaterial
-              color="#8ff6df"
+              color={style.accent}
               transparent
               opacity={0.5}
               blending={THREE.AdditiveBlending}
@@ -623,7 +643,7 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
       </group>
 
       {/* Wire from house to router */}
-      <FlowTube curve={wireCurve} color="#7ff0cf" radius={0.022} opacity={0.9} pulses={3} speed={2.2} base={0.2} segments={48} />
+      <FlowTube curve={wireCurve} color={style.accent} radius={0.022} opacity={0.9} pulses={3} speed={2.2} base={0.2} segments={48} />
 
       {/* Orb + its light */}
       <group ref={orbRef} position={ROUTER_TOP}>
@@ -656,7 +676,7 @@ export default function HomeAct({ passage, clockRef, markersRef, direction }: Ho
       {[
         [burst0Ref, burst0Mat, "#ffd08f"],
         [burst1Ref, burst1Mat, "#ffb36b"],
-        [burst2Ref, burst2Mat, "#7ff0cf"],
+        [burst2Ref, burst2Mat, style.accent],
       ].map(([meshRef, matRef, color], i) => (
         <mesh
           key={i}

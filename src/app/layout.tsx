@@ -6,7 +6,7 @@ import "@fontsource/instrument-serif/400-italic.css";
 import "./globals.css";
 
 const siteDescription =
-  "Dive is a calm, sharp AI that turns every prompt into a cinematic passage — out through your router, under the sea, into a GPU hall and home again.";
+  "Dive is a clean, calm AI chat that turns every prompt into a short cinematic journey — out through your router, under the sea, into a GPU hall and home again.";
 
 // Used to resolve relative Open Graph / Twitter image URLs. Set this to your
 // public origin when deploying (for example https://dive.example.com).
@@ -16,13 +16,13 @@ const siteUrl = (
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: "Dive — Ask the deep end",
+  title: "Dive — Ask anything. Watch it travel.",
   description: siteDescription,
   applicationName: "Dive",
   keywords: ["AI chat", "AI wrapper", "Dive", "visualization", "open source"],
   authors: [{ name: "Zak Edwards", url: "https://github.com/ZakEdwardsCode" }],
   openGraph: {
-    title: "Dive — Ask the deep end",
+    title: "Dive — Ask anything. Watch it travel.",
     description: siteDescription,
     siteName: "Dive",
     type: "website",
@@ -37,7 +37,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Dive — Ask the deep end",
+    title: "Dive — Ask anything. Watch it travel.",
     description: siteDescription,
     images: ["/og.jpg"],
   },
@@ -47,8 +47,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#05090c",
-  colorScheme: "dark",
+  themeColor: "#ffffff",
+  colorScheme: "light",
 };
 
 export default function RootLayout({
