@@ -1,16 +1,25 @@
-# Dive — Ask the deep end
+<h1 align="center">Dive</h1>
 
-**Every answer travels. Watch it.**
+<p align="center"><a href="https://dive-ai-9h5rq2-preview.freebuff.site"><img src="docs/images/banner.webp" alt="A prompt crossing the globe in Dive" width="100%"></a></p>
 
-Dive is an open-source AI chat wrapper that turns every prompt into a short cinematic passage. A prompt leaves your router, crosses the backbone, drops under the sea, reaches a compute campus and its GPU hall, then travels home as light — and the answer lands in chat when the return packet reaches the router.
+<p align="center"><b>An AI chat that shows you where your question goes.</b></p>
 
-It is a real chat app first: streaming Markdown answers, conversation history, follow-ups, stop, replay and local-first storage. The chat shell stays calm and familiar; the cinematic side is saved for the passage you see when you send a message.
+<p align="center"><a href="https://dive-ai-9h5rq2-preview.freebuff.site">▶ Try it</a> &nbsp;·&nbsp; runs in demo mode without a key</p>
 
-![Dive arrival scene](docs/shots/arrival.webp)
+Every answer from an AI has been on a journey. Dive draws it: out of your router, across the world, under the sea, into a GPU hall and home again. The answer lands in the chat when the light gets back.
 
-**Live preview:** [dive-ai-9h5rq2-preview.freebuff.site](https://dive-ai-9h5rq2-preview.freebuff.site) — runs in Demo mode until a Baseten key is added.
+## One question, start to finish
 
----
+| | |
+|---|---|
+| <img src="docs/images/backbone.webp" alt="1. Across the backbone."> | <img src="docs/images/undersea.webp" alt="2. Under the sea."> |
+| **1. Across the backbone.** The prompt leaves home on the long-haul network. | **2. Under the sea.** A lit cable, only when the route really crosses water. |
+| <img src="docs/images/compute.webp" alt="3. Into the GPU hall."> | <img src="docs/images/homeward.webp" alt="4. Homeward."> |
+| **3. Into the GPU hall.** The racks wake up. The hall changes to suit your question. | **4. Homeward.** The answer comes back the way it went. |
+| <img src="docs/images/arrival.webp" alt="5. Back through your router."> | <img src="docs/images/answer.webp" alt="6. In the chat."> |
+| **5. Back through your router.** The first words arrive. | **6. In the chat.** A normal, calm chat app, with history and follow-ups. |
+
+The scenes are live 3-D, not video. Routes and energy figures are modelled for illustration, and [the app says so](#what-is-real-and-what-is-modeled).
 
 ## What is in the box
 
@@ -34,7 +43,10 @@ It is a real chat app first: streaming Markdown answers, conversation history, f
 - **Local-first history** — conversations, departure point and consent live in `localStorage`. No account, no database, no analytics.
 - **Demo mode built in** — four fully written passages work with zero configuration: the 2027 F1 calendar, how fiber optics carry a message, a quiet weekend in Kyoto and why the ocean glows at night. Other prompts in demo mode get an honest in-voice reply pointing to the four samples.
 
-## Gallery
+## More screens
+
+<details>
+<summary>Show the chat, location and phone screens</summary>
 
 | Welcome | Chat with route card |
 | --- | --- |
@@ -55,6 +67,8 @@ It is a real chat app first: streaming Markdown answers, conversation history, f
 | Mobile welcome | Mobile passage | Mobile menu |
 | --- | --- | --- |
 | <img src="docs/shots/mobile-welcome.webp" width="230" alt="Mobile welcome screen" /> | <img src="docs/shots/mobile-passage.webp" width="230" alt="Mobile passage overlay" /> | <img src="docs/shots/mobile-menu.webp" width="230" alt="Mobile chat drawer" /> |
+
+</details>
 
 ---
 
